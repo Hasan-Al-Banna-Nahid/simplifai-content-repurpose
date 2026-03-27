@@ -66,6 +66,8 @@ export default function SimplifaiStudio() {
           headers: {
             Authorization: `Bearer ${process.env.NEXT_PUBLIC_OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
+            "HTTP-Referer": "https://simplifai-content-repurpose.vercel.app",
+            "X-Title": "Simplifai Studio",
           },
           body: JSON.stringify({
             model: TEXT_MODEL,
@@ -101,6 +103,8 @@ export default function SimplifaiStudio() {
           headers: {
             Authorization: `Bearer ${process.env.NEXT_PUBLIC_OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
+            "HTTP-Referer": "https://simplifai-content-repurpose.vercel.app",
+            "X-Title": "Simplifai Studio",
           },
           body: JSON.stringify({
             model: IMAGE_MODEL,
