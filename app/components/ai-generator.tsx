@@ -1,62 +1,98 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import {
   Loader2,
   Zap,
   Palette,
   Hash,
-  AlertCircle,
   Send,
-  Terminal,
-  Globe,
-  Layout,
   Sparkles,
+  History,
+  Trash2,
+  X,
+  Save,
+  Download,
+  ChevronRight,
 } from "lucide-react"
 import Image from "next/image"
 import toast, { Toaster } from "react-hot-toast"
 
 const TEXT_MODEL = "google/gemini-2.5-pro"
 const IMAGE_MODEL = "google/gemini-3-pro-image-preview"
-const BRAND_BASE_64 = "data:image/png;base64,"
 
 export default function SimplifaiStudio() {
   const [prompt, setPrompt] = useState("")
   const [loadingContent, setLoadingContent] = useState(false)
   const [loadingImage, setLoadingImage] = useState(false)
-  const [generatedData, setGeneratedData] = useState<{
-    headline: string
-    body: string
-    tags: string
-    visual_prompt: string
-  } | null>(null)
+  const [generatedData, setGeneratedData] = useState<any>(null)
   const [finalImage, setFinalImage] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [history, setHistory] = useState<any[]>([])
+  const [editingId, setEditingId] = useState<number | null>(null)
 
-  const generateStrategy = async () => {
-    if (!prompt.trim()) return toast.error("Please enter a vision.")
+  useEffect(() => {
+    const saved = localStorage.getItem("simplifai_history")
+    if (saved) setHistory(JSON.parse(saved))
+  }, [])
 
-    setLoadingContent(true)
+  const saveToHistory = (data: any, img: string | null) => {
+    let updatedHistory
+    if (editingId) {
+      updatedHistory = history.map((item) =>
+        item.id === editingId
+          ? { ...data, image: img || item.image, id: editingId }
+          : item
+      )
+      toast.success("Archive Updated")
+    } else {
+      const newItem = { ...data, image: img, id: Date.now() }
+      updatedHistory = [newItem, ...history]
+      toast.success("Saved to Vault")
+    }
+    setHistory(updatedHistory)
+    localStorage.setItem("simplifai_history", JSON.stringify(updatedHistory))
+  }
+
+  const deleteFromHistory = (e: React.MouseEvent, id: number) => {
+    e.stopPropagation()
+    const updated = history.filter((item) => item.id !== id)
+    setHistory(updated)
+    localStorage.setItem("simplifai_history", JSON.stringify(updated))
+    if (editingId === id) resetEditor()
+    toast.error("Removed from Archive")
+  }
+
+  const loadFromHistory = (item: any) => {
+    setGeneratedData({
+      headline: item.headline,
+      body: item.body,
+      tags: item.tags,
+      visual_prompt: item.visual_prompt,
+    })
+    setFinalImage(item.image)
+    setEditingId(item.id)
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  const resetEditor = () => {
     setGeneratedData(null)
     setFinalImage(null)
-    setError(null)
+    setEditingId(null)
+    setPrompt("")
+  }
 
-    // WORLD'S BEST & DEEPEST SYSTEM PROMPT
-    const systemInstruction = `You are the 'Simplifai Content Architect'—the world's leading expert in AI-driven business scaling and digital branding. 
-    Your task is to create an extensive, deep, and authoritative social media strategy.
+  const downloadImage = () => {
+    if (!finalImage) return
+    const link = document.createElement("a")
+    link.href = finalImage
+    link.download = `Simplifai_${Date.now()}.png`
+    link.click()
+  }
 
-    OUTPUT STRUCTURE:
-    1. Headline: A powerful, high-conversion title.
-    2. Body: 
-       - An intriguing opening 'Hook'.
-       - A deep analysis of the topic (why it matters for 3000 Crore scalability).
-       - 5-7 comprehensive, action-oriented bullet points.
-       - A sophisticated Call to Action (CTA).
-    3. Tags: 10+ high-trending professional hashtags including #Simplifai.
-    4. Visual Prompt: A masterful, multi-layered prompt for Gemini 3 Pro. Describe a high-end, cinematic scene. Include "Simplifai" typography on high-tech surfaces, royal blue and electric purple neon accents, shallow depth of field, 8k resolution, and a clean white tech aesthetic.
-
-    Return ONLY a JSON object:
-    {"headline": "...", "body": "...", "tags": "...", "visual_prompt": "..."}`
+  const generateStrategy = async () => {
+    if (!prompt.trim()) return toast.error("Enter a vision first.")
+    setLoadingContent(true)
+    setEditingId(null)
 
     try {
       const response = await fetch(
@@ -66,26 +102,26 @@ export default function SimplifaiStudio() {
           headers: {
             Authorization: `Bearer ${process.env.NEXT_PUBLIC_OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
-            "HTTP-Referer": "https://simplifai-content-repurpose.vercel.app",
-            "X-Title": "Simplifai Studio",
           },
           body: JSON.stringify({
             model: TEXT_MODEL,
             messages: [
-              { role: "system", content: systemInstruction },
+              {
+                role: "system",
+                content:
+                  'You are a Digital Brand Architect. Create deep social media strategy. NO markdown symbols (##, **, lists). JSON ONLY: {"headline": "...", "body": "...", "tags": "...", "visual_prompt": "..."}',
+              },
               { role: "user", content: prompt },
             ],
             response_format: { type: "json_object" },
           }),
         }
       )
-
       const resData = await response.json()
-      if (resData.error) throw new Error(resData.error.message)
       setGeneratedData(JSON.parse(resData.choices[0].message.content))
-      toast.success("Deep Strategy Synthesized")
-    } catch (err: any) {
-      setError(err.message)
+      setFinalImage(null)
+    } catch (err) {
+      toast.error("Sync Failed")
     } finally {
       setLoadingContent(false)
     }
@@ -94,7 +130,6 @@ export default function SimplifaiStudio() {
   const generateVisual = async () => {
     if (!generatedData) return
     setLoadingImage(true)
-    setError(null)
     try {
       const response = await fetch(
         "https://openrouter.ai/api/v1/chat/completions",
@@ -103,8 +138,6 @@ export default function SimplifaiStudio() {
           headers: {
             Authorization: `Bearer ${process.env.NEXT_PUBLIC_OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
-            "HTTP-Referer": "https://simplifai-content-repurpose.vercel.app",
-            "X-Title": "Simplifai Studio",
           },
           body: JSON.stringify({
             model: IMAGE_MODEL,
@@ -113,215 +146,239 @@ export default function SimplifaiStudio() {
           }),
         }
       )
-
       const resData = await response.json()
-
-      // IMPROVED IMAGE DATA CHECK (Fixing "Image buffer empty")
-      const content = resData.choices?.[0]?.message?.content
-      const imageUrlFromMessage =
+      const imgUrl =
+        resData.choices?.[0]?.message?.content ||
         resData.choices?.[0]?.message?.images?.[0]?.image_url?.url
-      const finalRawData = content || imageUrlFromMessage
-
-      if (finalRawData && finalRawData.length > 100) {
-        setFinalImage(
-          finalRawData.startsWith("data")
-            ? finalRawData
-            : BRAND_BASE_64 + finalRawData
-        )
-        toast.success("Visual Asset Rendered")
-      } else {
-        throw new Error(
-          "The AI model didn't return visual data. Please try again."
-        )
-      }
-    } catch (err: any) {
-      setError(err.message)
+      if (imgUrl) setFinalImage(imgUrl)
+    } catch (err) {
+      toast.error("Visual Failed")
     } finally {
       setLoadingImage(false)
     }
   }
 
   return (
-    <div className="min-h-screen bg-white font-sans text-slate-900 selection:bg-blue-50">
-      <Toaster position="top-center" />
+    <div className="flex min-h-screen flex-col bg-[#FDFDFD] text-slate-900">
+      <Toaster />
 
-      <nav className="sticky top-0 z-50 flex items-center justify-between border-b border-slate-100 bg-white/90 px-8 py-5 backdrop-blur-xl">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-purple-600 shadow-lg shadow-blue-500/20">
-            <Zap className="h-5 w-5 text-white" fill="currentColor" />
+      {/* Navbar */}
+      <nav className="sticky top-0 z-50 flex items-center justify-between border-b border-slate-100 bg-white px-10 py-5">
+        <div className="flex items-center gap-2">
+          <div className="rounded-xl bg-blue-600 p-2 text-white shadow-lg shadow-blue-200">
+            <Zap size={18} fill="currentColor" />
           </div>
-          <span className="text-xl font-bold tracking-tighter">
-            Simplifai <span className="font-light text-slate-400">Studio</span>
-          </span>
+          <h1 className="text-xl font-black tracking-tighter uppercase italic">
+            Empire.OS
+          </h1>
         </div>
+        {generatedData && (
+          <button
+            onClick={resetEditor}
+            className="flex items-center gap-2 text-[10px] font-black tracking-widest text-slate-400 uppercase transition-all hover:text-red-500"
+          >
+            <X size={14} /> Reset Studio
+          </button>
+        )}
       </nav>
 
-      <main className="mx-auto max-w-4xl px-6 pt-24 pb-40">
-        <div className="mb-20 space-y-10 text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-slate-100 bg-slate-50 px-4 py-1.5">
-            <Sparkles className="h-3.5 w-3.5 text-blue-500" />
-            <span className="text-[10px] font-bold tracking-widest text-slate-500 uppercase">
-              World-Class Content Engine
-            </span>
-          </div>
-          <h1 className="text-5xl font-bold tracking-tight text-slate-900 md:text-6xl">
-            Empire{" "}
-            <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text font-black text-transparent">
-              Architecture.
-            </span>
-          </h1>
-
-          <div className="group relative mx-auto max-w-2xl">
-            <div className="absolute -inset-1 rounded-[2rem] bg-gradient-to-r from-blue-100 to-purple-100 opacity-25 blur transition duration-1000 group-focus-within:opacity-100" />
-            <div className="relative flex items-center rounded-[1.8rem] border border-slate-200 bg-white p-2.5 shadow-sm transition-all focus-within:border-slate-400 focus-within:shadow-xl">
-              <input
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="What are we scaling today, Nahid?"
-                className="flex-1 border-0 bg-transparent px-6 py-4 text-xl placeholder:text-slate-300 focus:ring-0"
-              />
-              <button
-                onClick={generateStrategy}
-                disabled={loadingContent}
-                className="flex items-center gap-2 rounded-2xl bg-slate-900 px-8 py-4 font-bold text-white shadow-lg shadow-slate-200 transition hover:scale-[1.02] active:scale-95 disabled:opacity-30"
-              >
-                {loadingContent ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                ) : (
-                  <Send className="h-5 w-5" />
-                )}
-                Run
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {generatedData && (
-          <div className="animate-in space-y-20 duration-1000 slide-in-from-bottom-10 fade-in">
-            {/* Strategy Content */}
-            <article className="space-y-8">
-              <div className="space-y-4 border-l-4 border-blue-600 pl-8">
-                <h2 className="text-4xl leading-[1.1] font-black tracking-tight text-slate-900 md:text-5xl">
-                  {generatedData.headline}
-                </h2>
-              </div>
-
-              <div className="prose prose-slate max-w-none">
-                <p className="text-xl leading-relaxed font-light whitespace-pre-wrap text-slate-600">
-                  {generatedData.body}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-2 pt-4">
-                {generatedData.tags.split(" ").map((tag) => (
-                  <span
-                    key={tag}
-                    className="flex items-center gap-1 rounded-lg border border-slate-100 bg-slate-50 px-4 py-2 text-xs font-bold tracking-tight text-slate-500 lowercase"
-                  >
-                    <Hash className="h-3 w-3 text-blue-400" />{" "}
-                    {tag.replace("#", "")}
+      <div className="flex flex-1">
+        {/* Main Content Area (Scrollable) */}
+        <main className="flex-1 overflow-y-auto bg-white">
+          <div className="mx-auto max-w-3xl space-y-16 px-10 py-20">
+            {/* Input Engine */}
+            <div className="space-y-6">
+              {!generatedData && (
+                <div className="animate-in space-y-2 duration-700 fade-in">
+                  <span className="text-xs font-bold tracking-[0.2em] text-blue-600 uppercase">
+                    Architecture Engine v4.0
                   </span>
-                ))}
-              </div>
-            </article>
-
-            {/* Visual Rendering Section */}
-            <div className="space-y-8 rounded-[3rem] border border-slate-100 bg-slate-50/50 p-8 md:p-12">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="rounded-lg border border-slate-200 bg-white p-2 shadow-sm">
-                    <Palette className="h-5 w-5 text-purple-600" />
-                  </div>
-                  <h3 className="text-lg font-bold tracking-tight text-slate-900">
-                    Visual Identity Output
-                  </h3>
+                  <h2 className="text-6xl leading-[0.9] font-black tracking-tight text-slate-950">
+                    Scale Your <br /> Vision.
+                  </h2>
                 </div>
+              )}
+              <div className="group relative">
+                <textarea
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  placeholder="Describe the empire you want to build..."
+                  className="min-h-[120px] w-full resize-none rounded-[2.5rem] border-none bg-slate-50 p-8 text-2xl font-medium transition-all placeholder:text-slate-300 focus:ring-2 focus:ring-blue-500/20"
+                />
                 <button
-                  onClick={generateVisual}
-                  disabled={loadingImage}
-                  className="flex items-center gap-2 text-sm font-black tracking-widest text-blue-600 uppercase transition hover:text-blue-800 disabled:opacity-50"
+                  onClick={generateStrategy}
+                  disabled={loadingContent}
+                  className="absolute right-4 bottom-4 rounded-[1.8rem] bg-slate-950 p-5 text-white shadow-xl transition-all hover:scale-105 disabled:opacity-20"
                 >
-                  {loadingImage ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                  {loadingContent ? (
+                    <Loader2 className="animate-spin" />
                   ) : (
-                    <Sparkles className="h-4 w-4" />
+                    <Send size={22} />
                   )}
-                  {finalImage ? "Re-Synthesize" : "Synthesize Visual"}
                 </button>
               </div>
+            </div>
 
-              <div className="group relative aspect-[16/10] overflow-hidden rounded-[2.5rem] border-4 border-white bg-slate-200 shadow-2xl transition-all">
-                {finalImage ? (
-                  <Image
-                    src={finalImage}
-                    alt="Simplifai Branding"
-                    fill
-                    className="object-cover transition-transform duration-[2000ms] group-hover:scale-110"
-                    unoptimized
+            {/* Generated Full View */}
+            {generatedData && (
+              <div className="animate-in space-y-16 pb-40 duration-700 fade-in slide-in-from-bottom-8">
+                {/* Text Section */}
+                <div className="space-y-8">
+                  <textarea
+                    value={generatedData.headline}
+                    onChange={(e) =>
+                      setGeneratedData({
+                        ...generatedData,
+                        headline: e.target.value,
+                      })
+                    }
+                    className="h-auto w-full resize-none border-none bg-transparent p-0 text-5xl leading-[1.1] font-black text-slate-900 focus:ring-0"
+                    rows={2}
                   />
-                ) : (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-50 text-slate-400">
-                    {loadingImage ? (
-                      <div className="flex flex-col items-center gap-4">
-                        <div className="relative h-1 w-24 overflow-hidden rounded-full bg-slate-200">
-                          <div
-                            className="h-full animate-[loading_2s_infinite] bg-gradient-to-r from-blue-500 to-purple-500"
-                            style={{ width: "50%" }}
-                          />
-                        </div>
-                        <span className="text-[10px] font-black tracking-[0.3em] uppercase">
-                          Mapping Neurons
-                        </span>
-                      </div>
+                  <textarea
+                    value={generatedData.body}
+                    onChange={(e) =>
+                      setGeneratedData({
+                        ...generatedData,
+                        body: e.target.value,
+                      })
+                    }
+                    className="min-h-[400px] w-full resize-none border-none bg-transparent p-0 text-xl leading-relaxed font-medium text-slate-600 focus:ring-0"
+                  />
+                  <div className="flex flex-wrap gap-3 text-lg font-bold text-blue-600 italic">
+                    {generatedData.tags}
+                  </div>
+                </div>
+
+                {/* Image Section */}
+                <div className="space-y-8 border-t border-slate-100 pt-16">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-black tracking-[0.3em] text-slate-400 uppercase">
+                      Visual Asset
+                    </h4>
+                    <button
+                      onClick={generateVisual}
+                      disabled={loadingImage}
+                      className="flex items-center gap-2 rounded-full bg-blue-50 px-6 py-2 text-[10px] font-black tracking-widest text-blue-600 uppercase transition-all hover:bg-blue-100"
+                    >
+                      {loadingImage ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Sparkles size={12} />
+                      )}
+                      {finalImage ? "Re-Synthesize" : "Synthesize Visual"}
+                    </button>
+                  </div>
+
+                  <div className="relative aspect-square overflow-hidden rounded-[3rem] bg-slate-50 shadow-2xl ring-1 ring-slate-100">
+                    {finalImage ? (
+                      <Image
+                        src={finalImage}
+                        alt="Visual"
+                        fill
+                        className="object-cover"
+                        unoptimized
+                      />
                     ) : (
-                      <div className="text-center opacity-40">
-                        <Layout className="mx-auto mb-4 h-12 w-12 stroke-1" />
-                        <p className="text-sm font-medium">
-                          Visual pipeline ready for deployment
-                        </p>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-slate-200">
+                        <Palette size={60} strokeWidth={1} />
+                        <span className="text-[10px] font-bold tracking-widest uppercase">
+                          Waiting for signal
+                        </span>
                       </div>
                     )}
                   </div>
-                )}
-              </div>
 
-              {/* Data Monitoring */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="mb-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-mono text-[10px] font-black tracking-widest text-slate-400 uppercase">
-                    <Terminal className="h-3 w-3" /> System Buffer Output
+                  {/* Action Buttons */}
+                  <div className="flex gap-4">
+                    <button
+                      onClick={() => saveToHistory(generatedData, finalImage)}
+                      className="flex flex-1 items-center justify-center gap-3 rounded-[2rem] bg-slate-950 py-5 text-xs font-black tracking-widest text-white uppercase shadow-xl transition-all hover:bg-blue-600"
+                    >
+                      <Save size={18} />{" "}
+                      {editingId ? "Update Archive" : "Save to Vault"}
+                    </button>
+                    {finalImage && (
+                      <button
+                        onClick={downloadImage}
+                        className="rounded-[2rem] border border-slate-200 bg-white p-5 text-slate-900 shadow-sm transition-all hover:bg-slate-50"
+                      >
+                        <Download size={20} />
+                      </button>
+                    )}
                   </div>
-                  {finalImage && (
-                    <div className="h-1.5 w-1.5 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.6)]" />
-                  )}
-                </div>
-                <div className="line-clamp-2 h-10 overflow-hidden font-mono text-[10px] leading-relaxed break-all text-slate-300">
-                  {finalImage ||
-                    "Awaiting signal from OpenRouter Visual Engine..."}
                 </div>
               </div>
+            )}
+          </div>
+        </main>
+
+        {/* Sidebar: Archive (Fixed Width) */}
+        <aside className="hidden w-[320px] overflow-y-auto border-l border-slate-100 bg-[#F9FAFB] lg:block">
+          <div className="space-y-8 p-8">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <History size={16} className="text-slate-400" />
+                <span className="text-[10px] font-black tracking-[0.2em] text-slate-900 uppercase">
+                  Archive
+                </span>
+              </div>
+              <span className="text-[10px] font-bold text-slate-400">
+                {history.length} items
+              </span>
+            </div>
+
+            <div className="space-y-6">
+              {history.map((item) => (
+                <div
+                  key={item.id}
+                  onClick={() => loadFromHistory(item)}
+                  className={`group relative cursor-pointer rounded-[2rem] border p-5 transition-all ${editingId === item.id ? "border-blue-500 bg-white shadow-xl" : "border-transparent bg-transparent hover:bg-white hover:shadow-md"}`}
+                >
+                  <button
+                    onClick={(e) => deleteFromHistory(e, item.id)}
+                    className="absolute top-2 right-2 z-10 rounded-full bg-white p-2 text-slate-200 opacity-0 shadow-sm transition-all group-hover:opacity-100 hover:text-red-500"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+
+                  {item.image && (
+                    <div className="relative mb-4 aspect-video overflow-hidden rounded-2xl shadow-sm">
+                      <Image
+                        src={item.image}
+                        alt="prev"
+                        fill
+                        className="object-cover"
+                        unoptimized
+                      />
+                    </div>
+                  )}
+                  <h4 className="mb-2 line-clamp-1 text-sm font-black text-slate-900">
+                    {item.headline}
+                  </h4>
+                  <p className="line-clamp-2 text-[11px] leading-relaxed font-medium text-slate-400">
+                    {item.body}
+                  </p>
+                  <div className="mt-4 flex justify-end">
+                    <ChevronRight
+                      size={14}
+                      className="text-slate-200 transition-colors group-hover:text-blue-500"
+                    />
+                  </div>
+                </div>
+              ))}
+              {history.length === 0 && (
+                <div className="py-20 text-center text-slate-300">
+                  <History size={40} className="mx-auto mb-4 opacity-10" />
+                  <p className="text-[10px] font-bold tracking-widest uppercase">
+                    Vault is empty
+                  </p>
+                </div>
+              )}
             </div>
           </div>
-        )}
-
-        {error && (
-          <div className="mt-12 flex animate-in items-center gap-4 rounded-2xl border border-red-100 bg-red-50 p-6 text-sm font-medium text-red-600 shadow-sm zoom-in-95">
-            <AlertCircle className="h-5 w-5 shrink-0" />
-            {error}
-          </div>
-        )}
-      </main>
-
-      <style jsx global>{`
-        @keyframes loading {
-          0% {
-            transform: translateX(-100%);
-          }
-          100% {
-            transform: translateX(200%);
-          }
-        }
-      `}</style>
+        </aside>
+      </div>
     </div>
   )
 }
